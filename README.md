@@ -1,18 +1,16 @@
 <h1 align="center"><strong>AI + n8n + Google Workspace:<br>From LinkedIn Post to E‑Signed Contract (with Slack)</strong></h1>
 
 <p align="center">
-  <a href="https://youtu.be/3dDX6E9vnis">
-    <img src="https://img.youtube.com/vi/51Gd8R57q4w/0.jpg" alt="Youtube Video">
+  <a href="https://youtu.be/fyopSlpZ_LE">
+    <img src="https://img.youtube.com/vi/fyopSlpZ_LE/0.jpg" alt="Youtube Video">
   </a>
 </p>
 
 <p align="center">
-  <a href="https://youtu.be/3dDX6E9vnis">AI + n8n + Google Workspace: From LinkedIn Post to E‑Signed Contract (with Slack)</a>
+  <a href="https://youtu.be/fyopSlpZ_LE">AI + n8n + Google Workspace: From LinkedIn Post to E‑Signed Contract (with Slack)</a>
 </p>
 
 ## 🎬 Introduction
-
-# Automated Lead Generation & Contract Management System
 
 This project is a complete, end-to-end automation system designed to manage the entire lead lifecycle, from initial content creation to a final signed contract. It leverages the powerful orchestration of n8n combined with the native integration capabilities of Google Apps Script to create a robust and efficient CRM and sales pipeline.
 
