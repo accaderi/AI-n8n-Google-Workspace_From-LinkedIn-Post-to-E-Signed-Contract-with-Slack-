@@ -1,0 +1,225 @@
+{
+  "name": "a0_Generate_Draft_Posts",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "f17be7bb-0c19-4eca-a568-38898b30504a",
+      "name": "Manual Trigger",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        48,
+        48
+      ]
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "REPLACE_GOOGLE_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Content",
+          "mode": "name"
+        },
+        "options": {
+          "dataLocationOnSheet": {
+            "values": {
+              "rangeDefinition": "specifyRangeA1",
+              "range": "A1:E2"
+            }
+          }
+        }
+      },
+      "id": "cadf8c9d-2704-4812-905a-98f97a0047e3",
+      "name": "Read Content",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 3,
+      "position": [
+        304,
+        48
+      ],
+      "alwaysOutputData": false,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "kE3c4IMdNS5QB3xc",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "functionCode": "const row = items[0].json;\n// Assuming Content sheet headers: postTemplateName,tone,targetAudience,callToAction,hashtags\nconst values = Object.values(row);\nconst postTemplateName = values[0] || '';\nconst tone = values[3] || 'professional';\nconst targetAudience = values[2] || 'professionals';\nconst callToAction = values[4] || '';\nconst hashtags = values[5] || '';\n\nconst prompt = 'Create 2 short LinkedIn-style posts for ' + targetAudience + ' with a ' + tone + ' tone. Each 120-200 words, include this call-to-action: \"' + callToAction + '\" and 3-5 hashtags from: ' + hashtags + '. Return JSON as { \"posts\": [ { \"text\": \"string\" } ] }.';\n\nreturn [{ json: { prompt: prompt, targetAudience: targetAudience, tone: tone, callToAction: callToAction, hashtags: hashtags } }];"
+      },
+      "id": "c77f840b-2c5e-466a-bcd7-d4cdaedefe62",
+      "name": "Prepare Prompt",
+      "type": "n8n-nodes-base.function",
+      "typeVersion": 1,
+      "position": [
+        560,
+        48
+      ]
+    },
+    {
+      "parameters": {
+        "functionCode": "// Get the raw text content from the Gemini node's response.\nconst rawResponse = $input.all()[0].json.content.parts[0].text;\n\n// More robust cleaning that handles multiple backticks and whitespace\nconst cleanJsonString = rawResponse\n  .replace(/^```(?:json)?\\s*\\n?/, '') // Remove opening ```json or ``` with optional whitespace/newlines\n  .replace(/\\n?```+\\s*$/g, '')        // Remove closing ``` (one or more) with optional whitespace\n  .trim();                            // Remove any remaining leading/trailing whitespace\n\nlet parsed;\n// console.log(\"Cleaned JSON string:\", cleanJsonString);\n\n// Safely parse the cleaned string into a JavaScript object.\ntry {\n  parsed = JSON.parse(cleanJsonString);\n  console.log(\"Successfully parsed:\", parsed);\n} catch (e) {\n  // If parsing fails, return an empty array to prevent workflow errors.\n  console.error(\"Failed to parse JSON:\", e);\n  console.error(\"Raw response was:\", rawResponse);\n  console.error(\"Cleaned string was:\", cleanJsonString);\n  return [];\n}\n\n// Extract the 'posts' array, defaulting to an empty array if it doesn't exist.\nconst posts = parsed.posts || [];\n\n// Map the posts into the format expected by the next node in the workflow.\nreturn posts.map(p => ({ \n  json: { \n    text: p.text \n  }\n}));"
+      },
+      "id": "2ee438fd-efbc-42c8-9be0-79afe420d82e",
+      "name": "Parse JSON",
+      "type": "n8n-nodes-base.function",
+      "typeVersion": 1,
+      "position": [
+        1056,
+        48
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "REPLACE_GOOGLE_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Content_Log",
+          "mode": "name"
+        },
+        "fieldsUi": {
+          "fieldValues": [
+            {
+              "fieldId": "=createdAt",
+              "fieldValue": "={{ $now }}"
+            },
+            {
+              "fieldId": "=text",
+              "fieldValue": "={{ $json.text }}"
+            },
+            {
+              "fieldId": "=approved",
+              "fieldValue": "FALSE"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "ac0f3f5c-7e38-463a-a213-dbf89794725b",
+      "name": "Write to Content_Log",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 3,
+      "position": [
+        1264,
+        48
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "kE3c4IMdNS5QB3xc",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "modelId": {
+          "__rl": true,
+          "value": "models/gemini-1.5-flash",
+          "mode": "list",
+          "cachedResultName": "models/gemini-1.5-flash"
+        },
+        "messages": {
+          "values": [
+            {
+              "content": "={{ $json.prompt }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.googleGemini",
+      "typeVersion": 1,
+      "position": [
+        736,
+        48
+      ],
+      "id": "76f5f409-f56a-4c19-b465-321483f2406e",
+      "name": "Message a model1",
+      "credentials": {
+        "googlePalmApi": {
+          "id": "atoPPdVf0uXGEO3u",
+          "name": "Google Gemini(PaLM) Api account"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Manual Trigger": {
+      "main": [
+        [
+          {
+            "node": "Read Content",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Content": {
+      "main": [
+        [
+          {
+            "node": "Prepare Prompt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Prompt": {
+      "main": [
+        [
+          {
+            "node": "Message a model1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Message a model1": {
+      "main": [
+        [
+          {
+            "node": "Parse JSON",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse JSON": {
+      "main": [
+        [
+          {
+            "node": "Write to Content_Log",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "cfd2455f-857d-443f-924b-2b831e11da2a",
+  "meta": {
+    "instanceId": "372e7abad43796b6728e45d68b3e49f828817cdd53bbd8e3d3e123460fdd50a4"
+  },
+  "id": "9c7Jl2c8nKpv0DLj",
+  "tags": []
+}

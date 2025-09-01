@@ -1,0 +1,187 @@
+{
+  "name": "e0_E-signature-Webhook_Status-Update",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "esign-callback",
+        "options": {
+          "responseData": "Hello API Event Received"
+        }
+      },
+      "id": "e735788b-2865-4d7e-bfbd-b2a9a93c463f",
+      "name": "Webhook - eSign Callback",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [
+        48,
+        48
+      ],
+      "webhookId": "32bec280-e80f-44ca-a2ee-8e6c727914e9"
+    },
+    {
+      "parameters": {
+        "functionCode": "// The webhook body from multipart/form-data often contains a stringified JSON field.\nconst body = items[0].json.body;\n\n// Safety check: if the 'json' field doesn't exist, stop the workflow.\nif (!body.json) {\n  return [];\n}\n\n// Parse the stringified JSON into a usable object.\nconst data = JSON.parse(body.json);\n\n// Safely access the nested properties we need.\nconst signatureRequestId = data.signature_request?.signature_request_id;\nconst eventType = data.event?.event_type;\n\n// If we couldn't find the essential data, stop the workflow.\nif (!signatureRequestId || !eventType) {\n  return [];\n}\n\n// Return a clean object for the next node to use.\nreturn [{\n  json: {\n    signatureRequestId,\n    eventType\n  }\n}];"
+      },
+      "id": "d6edd96e-687e-4d00-8b31-f04e89ae43b2",
+      "name": "Parse Status",
+      "type": "n8n-nodes-base.function",
+      "typeVersion": 1,
+      "position": [
+        304,
+        48
+      ]
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "REPLACE_GOOGLE_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Leads",
+          "mode": "name"
+        },
+        "filtersUI": {
+          "values": [
+            {
+              "lookupColumn": "=signatureRequestId",
+              "lookupValue": "={{ $json.signatureRequestId }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "336b980b-7861-4cec-8bc5-15eaf715a903",
+      "name": "Lookup Lead by signatureRequestId",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 3,
+      "position": [
+        560,
+        48
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "kE3c4IMdNS5QB3xc",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "functionCode": "const eventType = ($node['Parse Status'].data.eventType || '').toLowerCase();\nlet leadStatus = null;\n\n// Map e-signature events to lead statuses\nif (eventType === 'signature_request_all_signed' || eventType === 'signed') {\n  leadStatus = 'SIGNED';\n} else if (eventType === 'signature_request_declined' || eventType === 'declined') {\n  leadStatus = 'DECLINED';\n} else if (eventType === 'signature_request_expired' || eventType === 'expired') {\n  leadStatus = 'EXPIRED';\n} else if (eventType === 'signature_request_viewed' || eventType === 'viewed') {\n  leadStatus = 'CONTRACT_VIEWED';\n}\n\n// If no relevant event, return empty to stop workflow\nif (leadStatus === null) {\n  return [];\n}\n\nreturn [{ json: { leadStatus: leadStatus, eventType: eventType } }];"
+      },
+      "id": "296516af-aeac-4b84-85d6-062008284124",
+      "name": "Map Lead Status",
+      "type": "n8n-nodes-base.function",
+      "typeVersion": 1,
+      "position": [
+        800,
+        48
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "value": "REPLACE_GOOGLE_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Leads",
+          "mode": "name"
+        },
+        "columnToMatchOn": "=signatureRequestId",
+        "valueToMatchOn": "={{ $('Parse Status').item.json.signatureRequestId }}",
+        "fieldsUi": {
+          "values": [
+            {
+              "column": "=updatedAt",
+              "fieldValue": "={{ $now }}"
+            },
+            {
+              "column": "=status",
+              "fieldValue": "={{ $json.leadStatus }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "bfe56849-54d1-48b8-8ef8-ebf6dc3ea196",
+      "name": "Update Lead Status",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 3,
+      "position": [
+        1056,
+        48
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "kE3c4IMdNS5QB3xc",
+          "name": "Google Sheets account"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Webhook - eSign Callback": {
+      "main": [
+        [
+          {
+            "node": "Parse Status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Status": {
+      "main": [
+        [
+          {
+            "node": "Lookup Lead by signatureRequestId",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Lookup Lead by signatureRequestId": {
+      "main": [
+        [
+          {
+            "node": "Map Lead Status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Map Lead Status": {
+      "main": [
+        [
+          {
+            "node": "Update Lead Status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "5decb4db-f1bd-4f4a-b1e8-826b69a2a801",
+  "meta": {
+    "instanceId": "372e7abad43796b6728e45d68b3e49f828817cdd53bbd8e3d3e123460fdd50a4"
+  },
+  "id": "YAT2COZUpjAz9Yjv",
+  "tags": []
+}

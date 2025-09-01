@@ -1,0 +1,246 @@
+{
+  "name": "b0_Inbound-Lead_Prefill_Email",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "lead-inbound",
+        "options": {}
+      },
+      "id": "e8631a80-bb50-4bb8-bb3c-e19c978aebb3",
+      "name": "Webhook - Lead Inbound",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [
+        -784,
+        368
+      ],
+      "webhookId": "02f82d46-2b92-4040-b309-ea8bbc0e6bf8"
+    },
+    {
+      "parameters": {
+        "functionCode": "const body = items[0].json.body;\nconst timestamp = Date.now();\nconst uuid = timestamp.toString(36) + Math.random().toString(36).slice(2);\n\nconst lead = {\n  id: uuid,\n  source: body.source || 'test',\n  name: body.name || '',\n  email: body.email || '',\n  company: body.company || '',\n  phone: body.phone || '',\n  status: 'NEW',\n  formResponseUrl: '',\n  score: '',\n  contractDocUrl: '',\n  contractPdfUrl: '',\n  signatureRequestId: '',\n  createdAt: new Date().toISOString(),\n  updatedAt: new Date().toISOString()\n};\n\nreturn [{ json: lead }];"
+      },
+      "id": "c51a17dc-7b26-4601-8a1b-8a009f587928",
+      "name": "Normalize Lead",
+      "type": "n8n-nodes-base.function",
+      "typeVersion": 1,
+      "position": [
+        -528,
+        368
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "REPLACE_GOOGLE_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Leads",
+          "mode": "name"
+        },
+        "dataMode": "autoMapInputData",
+        "options": {}
+      },
+      "id": "509fda63-5816-4c4b-a4dd-91753af83d1b",
+      "name": "Append Lead to Sheet",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 3,
+      "position": [
+        -272,
+        368
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "kE3c4IMdNS5QB3xc",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "REPLACE_APPS_SCRIPT_WEBAPP_URL",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"token\": \"REPLACE_WEBHOOK_TOKEN\",\n  \"action\": \"prefillForm\",\n  \"formId\": \"REPLACE_GOOGLE_FORM_ID\", \n  \"answersMap\": {\n    \"Name\": \"{{ $json.name }}\",\n    \"Email\": \"{{ $json.email }}\",\n    \"Company\": \"{{ $json.company }}\",\n    \"Record ID (Do Not Edit)\": \"{{ $json.id }}\"\n  }\n}",
+        "options": {
+          "redirect": {
+            "redirect": {
+              "followRedirects": true,
+              "maxRedirects": 5
+            }
+          },
+          "response": {
+            "response": {
+              "fullResponse": true
+            }
+          }
+        }
+      },
+      "id": "3deccb6d-4871-487a-bb4f-7ef2695d076e",
+      "name": "Apps Script - Prefill Form",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 3,
+      "position": [
+        -32,
+        368
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "REPLACE_APPS_SCRIPT_WEBAPP_URL",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"token\": \"REPLACE_WEBHOOK_TOKEN\",\n  \"action\": \"sendEmail\", \n  \"to\": \"{{ $item(0).$node['Normalize Lead'].json.email }}\",\n  \"subject\": \"Needs Assessment\",\n  \"htmlBody\": \"<p>Hi {{ $item(0).$node['Normalize Lead'].json.name || 'there' }},</p><p>Thanks for your interest. Please complete this short form: <a href=\\\"{{ $json.body.url }}\\\">Start Assessment</a></p><p>Best regards,<br>The Team</p>\"\n}",
+        "options": {
+          "redirect": {
+            "redirect": {
+              "followRedirects": true,
+              "maxRedirects": 5
+            }
+          }
+        }
+      },
+      "id": "12dd6082-4ece-45af-8b9e-0c91a8aff2d8",
+      "name": "Send Email (Apps Script Gmail)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 3,
+      "position": [
+        192,
+        368
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "value": "REPLACE_GOOGLE_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Leads",
+          "mode": "name"
+        },
+        "columnToMatchOn": "=id",
+        "valueToMatchOn": "={{ $item(0).$node['Normalize Lead'].json.id }}",
+        "fieldsUi": {
+          "values": [
+            {
+              "column": "=status",
+              "fieldValue": "FORM_SENT"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "6a9f189e-a4ec-4d0c-aca6-c4e72cc8d9ea",
+      "name": "Update Lead - form_sent",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 3,
+      "position": [
+        448,
+        368
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "kE3c4IMdNS5QB3xc",
+          "name": "Google Sheets account"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Webhook - Lead Inbound": {
+      "main": [
+        [
+          {
+            "node": "Normalize Lead",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Lead": {
+      "main": [
+        [
+          {
+            "node": "Append Lead to Sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Append Lead to Sheet": {
+      "main": [
+        [
+          {
+            "node": "Apps Script - Prefill Form",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Apps Script - Prefill Form": {
+      "main": [
+        [
+          {
+            "node": "Send Email (Apps Script Gmail)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Email (Apps Script Gmail)": {
+      "main": [
+        [
+          {
+            "node": "Update Lead - form_sent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "b6f3eca9-809d-4e4e-a953-0687a589a397",
+  "meta": {
+    "instanceId": "372e7abad43796b6728e45d68b3e49f828817cdd53bbd8e3d3e123460fdd50a4"
+  },
+  "id": "1HvX7j41uCIhd4zg",
+  "tags": []
+}

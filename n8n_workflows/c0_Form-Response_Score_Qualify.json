@@ -1,0 +1,646 @@
+{
+  "name": "c0_Form-Response_Score_Qualify",
+  "nodes": [
+    {
+      "parameters": {
+        "functionCode": "// Map response columns by header names you use. Ensure 'Email' and 'leadId' exist.\n\n// 1) Convert Google Sheets serial to JS Date\nconst fromSheetSerial = (serial) =>\n  new Date((Number(serial) - 25569) * 86400 * 1000); // days->ms [11]\n\n// 2) Format as ISO 8601 with timezone offset, including milliseconds\nconst pad = (n, w = 2) => String(Math.floor(Math.abs(n))).padStart(w, '0'); // [3]\nconst isoWithOffset = (date, timeZone) => {\n  // If a specific IANA zone is provided (e.g., 'America/New_York'), get the correct offset at that instant\n  let d = date;\n  if (timeZone && typeof Intl === 'object') {\n    // Get local parts in desired zone\n    const parts = new Intl.DateTimeFormat('en-CA', {\n      timeZone,\n      year: 'numeric', month: '2-digit', day: '2-digit',\n      hour: '2-digit', minute: '2-digit', second: '2-digit',\n      hour12: false,\n    }).formatToParts(date); // [6]\n    const obj = Object.fromEntries(parts.map(p => [p.type, p.value]));\n    // Build a date in that zone's wall time, then compute the offset by diffing UTC vs zone time\n    const y = Number(obj.year), M = Number(obj.month), D = Number(obj.day);\n    const h = Number(obj.hour), m = Number(obj.minute), s = Number(obj.second);\n\n    // Create a Date for the same wall time interpreted as if in UTC, then compare to real UTC instant\n    const asUTC = Date.UTC(y, M - 1, D, h, m, s, date.getMilliseconds());\n    const offsetMin = Math.round((asUTC - date.getTime()) / 60000) * -1; // minutes east of UTC\n    const sign = offsetMin >= 0 ? '+' : '-';\n    const offH = pad(offsetMin / 60);\n    const offM = pad(offsetMin % 60);\n    const YYYY = y, MM = pad(M), DD = pad(D);\n    const HH = pad(h), mm = pad(m), ss = pad(s), ms = pad(date.getMilliseconds(), 3);\n    return `${YYYY}-${MM}-${DD}T${HH}:${mm}:${ss}.${ms}${sign}${offH}:${offM}`; // [3][6]\n  } else {\n    // Fallback: use system local offset\n    const tzMin = -d.getTimezoneOffset(); // minutes east of UTC [5]\n    const sign = tzMin >= 0 ? '+' : '-';\n    const offH = pad(tzMin / 60);\n    const offM = pad(tzMin % 60);\n    const YYYY = d.getFullYear(), MM = pad(d.getMonth() + 1), DD = pad(d.getDate());\n    const HH = pad(d.getHours()), mm = pad(d.getMinutes()), ss = pad(d.getSeconds()), ms = pad(d.getMilliseconds(), 3);\n    return `${YYYY}-${MM}-${DD}T${HH}:${mm}:${ss}.${ms}${sign}${offH}:${offM}`; // [3][5]\n  }\n};\n\nconst row = items[0].json;\n\nconst serial = row[\"Timestamp\"]; // number like 45896.6663...\nconst date = (typeof serial === 'number') ? fromSheetSerial(serial) : new Date(serial);\n\n// Choose the time zone needing -04:00 (e.g., America/New_York during EDT)\nconst ts = isoWithOffset(date, 'America/New_York'); // -> 2025-08-27T03:59:39.168-04:00\n\n\n// Example response object keys:\n// Timestamp, Name, Email, Company, Budget, Timeline, UseCase, Notes, leadId\nconst lead = {\n  timestamp: ts,\n  name: row[\"Name\"],\n  email: row[\"Email\"],\n  company: row[\"Company\"],\n  budget: row[\"Budget\"],\n  timeline: row[\"Timeline\"],\n  useCase: row[\"UseCase\"],\n  notes: row[\"Notes\"],\n  leadId: row[\"Record ID (Do Not Edit)\"]\n};\n\nreturn [{ json: lead }];"
+      },
+      "id": "e0a33939-2202-4b9a-8844-469bdddae363",
+      "name": "Parse Response",
+      "type": "n8n-nodes-base.function",
+      "typeVersion": 1,
+      "position": [
+        -1776,
+        192
+      ]
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "REPLACE_GOOGLE_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Leads",
+          "mode": "name"
+        },
+        "filtersUI": {
+          "values": [
+            {
+              "lookupColumn": "=id",
+              "lookupValue": "={{ $json.leadId }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "1f2a9efc-f12c-4ea2-9a28-47437a9cfcf6",
+      "name": "Lookup Lead by ID (Leads sheet)",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [
+        -1536,
+        192
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "kE3c4IMdNS5QB3xc",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "functionCode": "const j = $node['Parse Response'].json;\nconst prompt = `Score this B2B lead from 0-100 based on budget, timeline urgency, and fit with software development/automation/architecture services.\\nReturn JSON as { score: number, rationale: string }.\\nInput:\\nBudget: ${j.budget}\\nTimeline: ${j.timeline}\\nUseCase: ${j.useCase}\\nNotes: ${j.notes}`;\nreturn [{ json: { prompt } }];"
+      },
+      "id": "649d5a14-4707-48b1-9fe2-31542a5ca757",
+      "name": "Build Score Prompt",
+      "type": "n8n-nodes-base.function",
+      "typeVersion": 1,
+      "position": [
+        -1280,
+        192
+      ]
+    },
+    {
+      "parameters": {
+        "functionCode": "let data = $input.all()[0].json.content.parts[0].text;\ntry { \n  data = typeof data === 'string' ? JSON.parse(data) : data; \n} catch(e){\n  data = { score: 0, rationale: 'Failed to parse AI response' };\n}\nconst score = Math.max(0, Math.min(100, Number(data.score || 0)));\nconst rationale = data.rationale || '';\nreturn [{ json: { score, rationale } }];"
+      },
+      "id": "db108f67-a12a-421a-94c7-658673708e12",
+      "name": "Extract Score",
+      "type": "n8n-nodes-base.function",
+      "typeVersion": 1,
+      "position": [
+        -784,
+        192
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "value": "REPLACE_GOOGLE_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Leads",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "id": "={{ $('Parse Response').item.json.leadId }}",
+            "score": "={{ $json.score }}",
+            "status": "FORM_COMPLETED"
+          },
+          "matchingColumns": [
+            "id"
+          ],
+          "schema": [
+            {
+              "id": "id",
+              "displayName": "id",
+              "required": false,
+              "defaultMatch": true,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "source",
+              "displayName": "source",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "name",
+              "displayName": "name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "email",
+              "displayName": "email",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "company",
+              "displayName": "company",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "phone",
+              "displayName": "phone",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "formResponseUrl",
+              "displayName": "formResponseUrl",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "score",
+              "displayName": "score",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "contractDocUrl",
+              "displayName": "contractDocUrl",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "contractPdfUrl",
+              "displayName": "contractPdfUrl",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "signatureReauestId",
+              "displayName": "signatureReauestId",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "createdAt",
+              "displayName": "createdAt",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "updatedAt",
+              "displayName": "updatedAt",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "signatureRequestId",
+              "displayName": "signatureRequestId",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "row_number",
+              "displayName": "row_number",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true,
+              "readOnly": true,
+              "removed": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "2d176195-7b73-494e-80ce-cacde103d2ac",
+      "name": "Update Lead → form_completed + score",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [
+        -528,
+        192
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "kE3c4IMdNS5QB3xc",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 1
+          },
+          "conditions": [
+            {
+              "id": "high_score_condition",
+              "leftValue": "={{ $json.score }}",
+              "rightValue": 70,
+              "operator": {
+                "type": "number",
+                "operation": "gte"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "ba4b73f3-c6ad-481d-abe5-6957d4db8b7a",
+      "name": "IF score >= 70",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        -288,
+        192
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 1
+          },
+          "conditions": [
+            {
+              "id": "medium_score_condition",
+              "leftValue": "={{ $json.score }}",
+              "rightValue": 40,
+              "operator": {
+                "type": "number",
+                "operation": "gte"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "e9342f41-8ef1-471e-839a-e46714fa6e69",
+      "name": "IF score >= 40",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        -32,
+        304
+      ]
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "C09CH8NQUFL",
+          "mode": "list",
+          "cachedResultName": "leads-for-review"
+        },
+        "messageType": "block",
+        "blocksUi": "={\n  \"text\": \"New Lead for Sales Review: {{$item(0).$node['Parse Response'].json.name}} from {{$item(0).$node['Parse Response'].json.company}}\",\n  \"blocks\": [\n    {\n      \"type\": \"header\",\n      \"text\": {\n        \"type\": \"plain_text\",\n        \"text\": \":mag: New Lead for Sales Review\"\n      }\n    },\n    {\n      \"type\": \"section\",\n      \"fields\": [\n        {\n          \"type\": \"mrkdwn\",\n          \"text\": \"*Lead Name:*\\\\n{{$item(0).$node['Parse Response'].json.name}}\"\n        },\n        {\n          \"type\": \"mrkdwn\",\n          \"text\": \"*Company:*\\\\n{{$item(0).$node['Parse Response'].json.company}}\"\n        },\n        {\n          \"type\": \"mrkdwn\",\n          \"text\": \"*AI Score:*\\\\n*{{$item(0).$node['Extract Score'].json.score}}/100*\"\n        },\n        {\n          \"type\": \"mrkdwn\",\n          \"text\": \"*Email:*\\\\n<mailto:{{$item(0).$node['Parse Response'].json.email}}|{{$item(0).$node['Parse Response'].json.email}}>\"\n        }\n      ]\n    },\n    {\n      \"type\": \"section\",\n      \"text\": {\n        \"type\": \"mrkdwn\",\n        \"text\": \"*AI Rationale (Why this needs review):*\\\\n> {{$item(0).$node['Extract Score'].json.rationale}}\"\n      }\n    },\n    {\n      \"type\": \"context\",\n      \"elements\": [\n        {\n          \"type\": \"mrkdwn\",\n          \"text\": \"*Next Steps:* Review the full details in the CRM and decide on a manual follow-up.\"\n        }\n      ]\n    },\n    {\n      \"type\": \"actions\",\n      \"elements\": [\n        {\n          \"type\": \"button\",\n          \"text\": {\n            \"type\": \"plain_text\",\n            \"text\": \"Open in Google Sheets\"\n          },\n          \"style\": \"primary\",\n          \"url\": \"https://docs.google.com/spreadsheets/d/1fl8sEjvF8gd_NAv9iB5RhGd1ccZOxb8u31GVl-DNqvA/\"\n        }\n      ]\n    }\n  ]\n}",
+        "text": "=",
+        "otherOptions": {}
+      },
+      "id": "a8edb072-8b32-4250-b584-d5d1f396c78a",
+      "name": "Alert Sales Team (Slack)",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.1,
+      "position": [
+        224,
+        192
+      ],
+      "webhookId": "eff67734-48fd-46d8-856b-9963fccbe6bd",
+      "credentials": {
+        "slackApi": {
+          "id": "dnwDXtNitMLRDlER",
+          "name": "Slack account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://script.google.com/macros/s/AKfycbyh4MT2Vrgp-8GbImTVt_9BuDAM8-CbCjWgbc1iOZxc9aSDpZbzQXQKWaIjmlVlfmQe/exec",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"token\": \"REPLACE_WEBHOOK_TOKEN\",\n  \"action\": \"sendEmail\",\n  \"to\": \"{{ $node[\"Parse Response\"].json.email }}\",\n  \"subject\": \"Some resources that might help\",\n  \"htmlBody\": \"<p>Hi {{ $node[\"Parse Response\"].json.name  || 'there' }},</p><p>Thanks for taking the time to complete our needs assessment. Based on your project's current scope, our full-service package might not be the best fit right now.</p><p>However, many people find great value in our free resources. You might be interested in:</p><ul><li><a href='REPLACE_WEBINAR_LINK'>Our Upcoming Webinar</a></li><li><a href='REPLACE_EBOOK_LINK'>Our Free Guide to Automation eBook</a></li></ul><p>If you believe your project has potential that the form didn't capture, you can book a brief, 15-minute exploratory chat with our team here: <a href='REPLACE_CALENDLY_LINK'>Book a Discovery Call</a>.</p><p>Best regards</p></p><p>Signiture</p>\"\n}",
+        "options": {
+          "redirect": {
+            "redirect": {
+              "maxRedirects": 5
+            }
+          },
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          },
+          "timeout": 30000
+        }
+      },
+      "id": "50bb2b5a-3fca-4b11-a071-7d41cad4df23",
+      "name": "Send Nurture Email",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        224,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "modelId": {
+          "__rl": true,
+          "value": "models/gemini-1.5-flash",
+          "mode": "list",
+          "cachedResultName": "models/gemini-1.5-flash"
+        },
+        "messages": {
+          "values": [
+            {
+              "content": "={{ $json.prompt }}"
+            }
+          ]
+        },
+        "jsonOutput": true,
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.googleGemini",
+      "typeVersion": 1,
+      "position": [
+        -1088,
+        192
+      ],
+      "id": "8d41fd8b-3dd8-4570-94f0-0eda5e539e4c",
+      "name": "Message a model1",
+      "credentials": {
+        "googlePalmApi": {
+          "id": "atoPPdVf0uXGEO3u",
+          "name": "Google Gemini(PaLM) Api account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "kF6aiBfkMkMH5NcN",
+          "mode": "list",
+          "cachedResultName": "D0"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "id": "d20e8ce6-5807-49bf-9d9a-8cf61d6ab76b",
+      "name": "Start D0 (Execute Workflow)"
+    },
+    {
+      "parameters": {
+        "pollTimes": {
+          "item": [
+            {}
+          ]
+        },
+        "documentId": {
+          "__rl": true,
+          "value": "1Tl1lZm3wmikBDnzZbYOmYUXBZIDiTew78dFGBMQsnL8",
+          "mode": "list",
+          "cachedResultName": "Form Responses",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1Tl1lZm3wmikBDnzZbYOmYUXBZIDiTew78dFGBMQsnL8/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 1230633639,
+          "mode": "list",
+          "cachedResultName": "Form Responses 1",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1Tl1lZm3wmikBDnzZbYOmYUXBZIDiTew78dFGBMQsnL8/edit#gid=1230633639"
+        },
+        "options": {}
+      },
+      "id": "d808ea90-931c-4f6c-93b1-8700c876081b",
+      "name": "Watch Form Responses",
+      "type": "n8n-nodes-base.googleSheetsTrigger",
+      "typeVersion": 1,
+      "position": [
+        -2032,
+        192
+      ],
+      "credentials": {
+        "googleSheetsTriggerOAuth2Api": {
+          "id": "3tlAmqPJRoat7cpr",
+          "name": "Google Sheets Trigger account"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Parse Response": {
+      "main": [
+        [
+          {
+            "node": "Lookup Lead by ID (Leads sheet)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Lookup Lead by ID (Leads sheet)": {
+      "main": [
+        [
+          {
+            "node": "Build Score Prompt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Score Prompt": {
+      "main": [
+        [
+          {
+            "node": "Message a model1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Score": {
+      "main": [
+        [
+          {
+            "node": "Update Lead → form_completed + score",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update Lead → form_completed + score": {
+      "main": [
+        [
+          {
+            "node": "IF score >= 70",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF score >= 70": {
+      "main": [
+        [
+          {
+            "node": "Start D0 (Execute Workflow)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "IF score >= 40",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF score >= 40": {
+      "main": [
+        [
+          {
+            "node": "Alert Sales Team (Slack)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send Nurture Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Message a model1": {
+      "main": [
+        [
+          {
+            "node": "Extract Score",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Watch Form Responses": {
+      "main": [
+        [
+          {
+            "node": "Parse Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "ad841b2d-c628-43fa-bfd6-44018e032aee",
+  "meta": {
+    "instanceId": "372e7abad43796b6728e45d68b3e49f828817cdd53bbd8e3d3e123460fdd50a4"
+  },
+  "id": "4N25LCd9VvwgDrQX",
+  "tags": []
+}

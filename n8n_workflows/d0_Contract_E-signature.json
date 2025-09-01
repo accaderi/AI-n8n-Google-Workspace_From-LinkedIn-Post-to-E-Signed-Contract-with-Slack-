@@ -1,0 +1,297 @@
+{
+  "name": "d0_Contract_E-signature",
+  "nodes": [
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "REPLACE_GOOGLE_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Leads",
+          "mode": "name"
+        },
+        "filtersUI": {
+          "values": [
+            {
+              "lookupColumn": "=id",
+              "lookupValue": "={{ $json.id }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "9ad57e83-fdc7-4e64-8016-0771b131bfcd",
+      "name": "Get Lead by id",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 3,
+      "position": [
+        224,
+        0
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "kE3c4IMdNS5QB3xc",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "functionCode": "const lead = items[0].json;\nconst timestamp = new Date();\nconst dateStr = timestamp.getFullYear() + '-' + \n  String(timestamp.getMonth() + 1).padStart(2, '0') + '-' + \n  String(timestamp.getDate()).padStart(2, '0');\n\nconst payload = {\n  templateFileId: 'REPLACE_DOC_TEMPLATE_FILE_ID',\n  outputFolderId: 'REPLACE_DRIVE_OUTPUT_FOLDER_ID',\n  clientName: lead.name || 'Client',\n  company: lead.company || 'Company',\n  servicePackage: 'Standard Service',\n  startDate: dateStr,\n  price: '2000',\n  currency: 'EUR',\n  scopeSummary: 'Discovery, implementation, and onboarding.',\n  contractFileName: 'Contract_' + (lead.name || 'Client').replace(/[^a-zA-Z0-9]/g, '_') + '_' + lead.id\n};\n\nreturn [{ json: payload }];"
+      },
+      "id": "c1d3184f-a45f-4375-aa5d-4178dcf2c41b",
+      "name": "Build Contract Payload",
+      "type": "n8n-nodes-base.function",
+      "typeVersion": 1,
+      "position": [
+        448,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "functionCode": "const res = $input.all()[0].json.body;\nconst docUrl = res.docUrl || res.documentUrl || '';\nconst pdfUrl = res.pdfUrl || res.pdfFileUrl || '';\nreturn [{ json: { docUrl: docUrl, pdfUrl: pdfUrl } }];"
+      },
+      "id": "84bc4f1b-f73d-435b-9664-4a1ffb93a7dd",
+      "name": "Extract Doc/PDF URLs",
+      "type": "n8n-nodes-base.function",
+      "typeVersion": 1,
+      "position": [
+        880,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "functionCode": "const res = items[0].json;\nlet signatureRequestId = '';\n\nif (res.signature_request && res.signature_request.signature_request_id) {\n  signatureRequestId = res.signature_request.signature_request_id;\n} else if (res.signature_request_id) {\n  signatureRequestId = res.signature_request_id;\n} else if (res.id) {\n  signatureRequestId = res.id;\n}\n\nreturn [{ json: { signatureRequestId: signatureRequestId } }];"
+      },
+      "id": "83d1bb26-07f9-41b2-9fc4-fd9db826c5e9",
+      "name": "Extract Signature Id",
+      "type": "n8n-nodes-base.function",
+      "typeVersion": 1,
+      "position": [
+        1296,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "inputSource": "passthrough"
+      },
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        0
+      ],
+      "id": "f4a60702-b9b1-422b-a2e9-d8f382573d45",
+      "name": "When Executed by Another Workflow"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "REPLACE_APPS_SCRIPT_WEBAPP_URL",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"token\": \"REPLACE_WEBHOOK_TOKEN\",\n  \"action\": \"createContract\",\n  \"formId\": \"REPLACE_GOOGLE_FORM_ID\", \n  \"answersMap\": {\n    \"templateField\": \"{{ $json.templateFileId }}\",\n    \"outputFolder\": \"{{ $json.outputFolderId }}\",\n    \"clientName\": \"{{ $json.company }}\",\n    \"company\": \"{{ $json.clientName }}\",\n    \"servicePackage\": \"{{ $json.servicePackage }}\",\n    \"startDate\": \"{{ $json.startDate }}\",\n    \"price\": \"{{ $json.price }}\",\n    \"currency\": \"{{ $json.currency }}\",\n    \"scopeSummary\": \"{{ $json.scopeSummary }}\",\n    \"contractFileName\": \"{{ $json.contractFileName }}\"\n  }\n}",
+        "options": {
+          "redirect": {
+            "redirect": {
+              "followRedirects": true,
+              "maxRedirects": 5
+            }
+          },
+          "response": {
+            "response": {
+              "fullResponse": true
+            }
+          }
+        }
+      },
+      "id": "e52e9f4e-6c40-406e-8993-cdbb1bd9aa91",
+      "name": "Apps Script - Create Contract",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 3,
+      "position": [
+        656,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.hellosign.com/v3//signature_request/send",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBasicAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"title\": \"Simple Service Agreement with {{ $node['Build Contract Payload'].data.company }}\",\n  \"subject\": \"The Simple Service Agreement based on your requirements.\",\n  \"message\": \"Please sign this agreement and then we can start the project. Let me know if you\\nhave any questions.\",\n  \"signers\": [\n    {\n      \"email_address\": \"{{ $node['Get Lead by id'].data.email }}\",\n      \"name\": \"{{ $node['Build Contract Payload'].data.clientName }}\",\n      \"order\": 0\n    }\n  ],\n  \"cc_email_addresses\": [\n    \"AN EMAIL WHERE YOU WANT TO CC\"\n  ],\n  \"file_urls\": [\n    \"https://drive.google.com/uc?export=download&id={{ $json.pdfUrl.match(/(?:\\/file\\/d\\/|[?&]id=)([^/&?]+)/)[1] }}\"\n  ],\n  \"metadata\": {\n    \"lead_id\": \"{{ $node['Get Lead by id'].data.id }}\",\n    \"custom_text\": \"Any custom text here.\"\n  },\n  \"signing_options\": {\n    \"draw\": true,\n    \"type\": true,\n    \"upload\": true,\n    \"phone\": false,\n    \"default_type\": \"draw\"\n  },\n  \"field_options\": {\n    \"date_format\": \"DD - MM - YYYY\"\n  },\n  \"test_mode\": true\n}",
+        "options": {}
+      },
+      "id": "d4c9e67d-64ba-46ad-afc2-033bbf6f754c",
+      "name": "E-signature - Create Request",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 3,
+      "position": [
+        1088,
+        0
+      ],
+      "credentials": {
+        "httpBasicAuth": {
+          "id": "RXD4MooE10tBefGC",
+          "name": "Dropbox Sign"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "value": "REPLACE_GOOGLE_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Leads",
+          "mode": "name"
+        },
+        "columnToMatchOn": "=id",
+        "valueToMatchOn": "={{ $node['Get Lead by id'].data.id}}",
+        "fieldsUi": {
+          "values": [
+            {
+              "column": "=contractDocUrl",
+              "fieldValue": "={{ $('Extract Doc/PDF URLs').item.json.docUrl }}"
+            },
+            {
+              "column": "=contractPdfUrl",
+              "fieldValue": "={{ $('Extract Doc/PDF URLs').item.json.pdfUrl }}"
+            },
+            {
+              "column": "=signatureReauestId",
+              "fieldValue": "={{ $json.signatureRequestId }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "e3f5dcaf-9b38-4ef8-ad6d-04e22818843b",
+      "name": "Update Lead → contract_sent",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 3,
+      "position": [
+        1488,
+        0
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "kE3c4IMdNS5QB3xc",
+          "name": "Google Sheets account"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "When Executed by Another Workflow": {
+      "main": [
+        [
+          {
+            "node": "Get Lead by id",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Lead by id": {
+      "main": [
+        [
+          {
+            "node": "Build Contract Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Contract Payload": {
+      "main": [
+        [
+          {
+            "node": "Apps Script - Create Contract",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Doc/PDF URLs": {
+      "main": [
+        [
+          {
+            "node": "E-signature - Create Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Signature Id": {
+      "main": [
+        [
+          {
+            "node": "Update Lead → contract_sent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Apps Script - Create Contract": {
+      "main": [
+        [
+          {
+            "node": "Extract Doc/PDF URLs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "E-signature - Create Request": {
+      "main": [
+        [
+          {
+            "node": "Extract Signature Id",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "3994217e-f5cc-4f76-9b74-42c547c13c60",
+  "meta": {
+    "instanceId": "372e7abad43796b6728e45d68b3e49f828817cdd53bbd8e3d3e123460fdd50a4"
+  },
+  "id": "lutqvkJcA2JlDICI",
+  "tags": []
+}

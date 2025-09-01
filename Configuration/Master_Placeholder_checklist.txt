@@ -1,0 +1,24 @@
+--- MY N8N PROJECT VALUES ---
+
+// n8n Credentials
+REPLACE_GSHEETS_CREDENTIAL_NAME: MyGoogleSheets
+REPLACE_OPENAI_CREDENTIAL_NAME: MyOpenAI
+REPLACE_ESIGN_CREDENTIAL_NAME: DropboxSignSandbox
+
+// Google IDs
+REPLACE_GOOGLE_SHEET_ID: 1abc...xyz (from CRM Sheet URL)
+REPLACE_FORM_RESPONSES_SHEET_ID: 2def...uvw (from Form Responses Sheet URL)
+REPLACE_GOOGLE_FORM_ID: 3ghi...rst (from Google Form settings)
+REPLACE_DOC_TEMPLATE_FILE_ID: 4jkl...opq (from Doc Template URL)
+REPLACE_DRIVE_OUTPUT_FOLDER_ID: 5mno...lmn (from Drive Folder URL)
+
+// Service URLs & Tokens
+REPLACE_APPS_SCRIPT_WEBAPP_URL: https://script.google.com/macros/s/.../exec
+REPLACE_WEBHOOK_TOKEN: my_super_secret_random_token_123
+REPLACE_ESIGN_API_ENDPOINT: https://api.hellosign.com/v3/signature_request/send
+
+// Other (For new C0 Workflow)
+REPLACE_SLACK_OR_TEAMS_WEBHOOK_URL: https://hooks.slack.com/services/...
+REPLACE_WEBINAR_LINK: https://mycompany.com/webinars/intro-to-ai
+REPLACE_EBOOK_LINK: https://mycompany.com/ebooks/automation-guide
+REPLACE_CALENDLY_LINK: https://calendly.com/mycompany/15min-discovery
